@@ -47,9 +47,13 @@ Definition difficulty_depth (d : difficulty) : nat :=
   | master => 5
   end.
 
-(** Width bound used by all Reversi AI levels. Reversi has at most 64 board
-    placements, so this keeps all legal children visible to the search. *)
-Definition difficulty_width (_ : difficulty) : nat := 64.
+(** Width bound used by Reversi AI levels. Master searches ordered moves with
+    a narrower beam so 5-ply turns stay practical in the midgame. *)
+Definition difficulty_width (d : difficulty) : nat :=
+  match d with
+  | master => 12
+  | _ => 64
+  end.
 
 (** SDL-facing game state wrapping the formal Reversi game. *)
 Record game_state : Type := mkState {
@@ -168,6 +172,46 @@ Definition drain_thinking_events : itree sdlE bool :=
   events <- sdl_drain_events sdl_keep_quit_and_escape ;;
   Ret (events_request_quit events).
 
+(** Move ordering for alpha-beta. The ordering is intentionally cheap and local:
+    use the existing static heuristic so likely-good moves are searched first. *)
+Definition ordered_child_goes_before (p : Reversi.player)
+    (cand current : Reversi.game * nat) : bool :=
+  let '(_, cand_score) := cand in
+  let '(_, current_score) := current in
+  Reversi.prefers p current_score cand_score.
+
+Fixpoint insert_ordered_child (p : Reversi.player)
+    (cand : Reversi.game * nat) (children : list (Reversi.game * nat))
+    : list (Reversi.game * nat) :=
+  match children with
+  | [] => [cand]
+  | current :: rest =>
+      if ordered_child_goes_before p cand current
+      then cand :: current :: rest
+      else current :: insert_ordered_child p cand rest
+  end.
+
+Fixpoint order_scored_children (p : Reversi.player)
+    (children : list Reversi.game) : list (Reversi.game * nat) :=
+  match children with
+  | [] => []
+  | child :: rest =>
+      insert_ordered_child p (child, Reversi.heuristic_score child)
+        (order_scored_children p rest)
+  end.
+
+Fixpoint strip_child_scores (children : list (Reversi.game * nat))
+    : list Reversi.game :=
+  match children with
+  | [] => []
+  | (child, _) :: rest => child :: strip_child_scores rest
+  end.
+
+Definition ordered_reversi_next (g : Reversi.game) : list Reversi.game :=
+  strip_child_scores
+    (order_scored_children (Reversi.next_turn g)
+       (Reversi.executable_reversi_next g)).
+
 (** SDL-responsive variant of the executable Reversi evaluator.
 
     It follows [Reversi.executable_eval_game], but drains SDL before each child
@@ -181,7 +225,7 @@ Fixpoint responsive_eval_game (depth width alpha beta : nat)
     match Reversi.get_result g with
     | Reversi.won_by _ | Reversi.draw => Ret (false, Reversi.heuristic_score g)
     | Reversi.ongoing =>
-      let children := Reversi.executable_reversi_next g in
+      let children := ordered_reversi_next g in
       match Reversi.next_turn g with
       | Reversi.black =>
         let fix eval_max (fuel : nat) (remaining : list Reversi.game)
@@ -246,14 +290,15 @@ Fixpoint responsive_choose_best_game (depth width : nat) (p : Reversi.player)
 (** Compute an AI move with SDL event pumping during the alpha-beta search. *)
 Definition responsive_ai_move (depth width : nat) (g : Reversi.game)
     : itree sdlE (bool * option Reversi.game) :=
-  match Reversi.executable_reversi_next g with
+  match firstn width (ordered_reversi_next g) with
   | [] => Ret (false, None)
   | first :: rest =>
-    first_res <- responsive_co_score_game depth width first ;;
+    let child_depth := Nat.pred depth in
+    first_res <- responsive_co_score_game child_depth width first ;;
     let '(quit_first, first_score) := first_res in
     if quit_first then Ret (true, None)
     else
-      best_res <- responsive_choose_best_game depth width (Reversi.next_turn g)
+      best_res <- responsive_choose_best_game child_depth width (Reversi.next_turn g)
                     first first_score rest ;;
       let '(quit_best, best) := best_res in
       Ret (quit_best, if quit_best then None else Some best)
