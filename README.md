@@ -259,6 +259,8 @@ The generic alpha-beta development lives in [`game-trees/theories/AlphaBeta.v`](
 
 The top-level [`theories/Reversirocq.v`](./theories/Reversirocq.v) is mostly the executable SDL-facing game: rendering, input handling, difficulty selection, sound triggering, and the extracted `main`. It does not try to verify SDL, Crane, the generated C++, or the native SDL runtime.
 
+Extraction maps Rocq's unbounded numeric types onto machine integers: `nat` through `Crane.Mapping.NatIntStd` and `positive`, `N`, and `Z` through `Crane.Mapping.ZInt`. This is an assumption the proofs do not carry, since the Rocq types are unbounded and the C++ ones wrap at 64 bits. It is discharged here by inspection rather than by proof: the only values that flow through these types are board coordinates in `0..7`, single-step direction offsets, piece counts bounded by the 64 squares, and a heuristic score that `Reversi.clamp_score` already bounds. A formalization that admitted larger values would need this revisited.
+
 ## Development Notes
 
 - The authoritative game and UI logic lives in Rocq, not in the generated C++.
@@ -269,4 +271,5 @@ The top-level [`theories/Reversirocq.v`](./theories/Reversirocq.v) is mostly the
 - [`rocq-crane-sdl2/src/sdl_helpers.h`](./rocq-crane-sdl2/src/sdl_helpers.h) is the handwritten C++ SDL integration layer used by extraction.
 - The responsive AI path uses `sdl_drain_events sdl_keep_quit_and_escape` from `rocq-crane-sdl2` so the SDL queue is drained during long searches without replaying stale clicks.
 - The extracted program defines its own `main`, so there is no separate handwritten `main.cpp`.
+- `Set Crane Loopify` in [`theories/Reversirocq.v`](./theories/Reversirocq.v) asks Crane to turn recursive functions into iterative C++. It is an optimization here, not a stack-safety guarantee: the alpha-beta evaluator declines the transform because a self-call survives it, so that search still recurses on the C++ stack.
 - The Makefile removes the nested `rocq-crane-sdl2/crane` checkout during extraction so the build consistently uses the top-level [`crane/`](./crane) submodule.

@@ -11,6 +11,7 @@ From Stdlib Require Import Bool.
 From Stdlib Require Import Strings.String Strings.Ascii.
 From Stdlib Require Import ZArith.
 From Crane Require Import Mapping.NatIntStd.
+From Crane Require Import Mapping.ZInt.
 From Crane Require Import Mapping.Std Monads.ITree.
 From Crane Require Extraction.
 From CraneSDL2 Require Import SDL.
@@ -47,13 +48,9 @@ Definition difficulty_depth (d : difficulty) : nat :=
   | master => 5
   end.
 
-(** Width bound used by Reversi AI levels. Master searches ordered moves with
-    a narrower beam so 5-ply turns stay practical in the midgame. *)
-Definition difficulty_width (d : difficulty) : nat :=
-  match d with
-  | master => 12
-  | _ => 64
-  end.
+(** Width bound used by all Reversi AI levels. Reversi has at most 64 board
+    placements, so this keeps all legal children visible to the search. *)
+Definition difficulty_width (_ : difficulty) : nat := 64.
 
 (** SDL-facing game state wrapping the formal Reversi game. *)
 Record game_state : Type := mkState {
@@ -848,5 +845,7 @@ Definition main : itree sdlE c_int :=
   let '(win, ren) := win_ren in
   run_game win ren ls ;;
   Ret c_zero.
+
+Set Crane Loopify.
 
 Crane Extraction "reversirocq" main.
