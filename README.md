@@ -24,8 +24,8 @@ The user plays black. The computer plays white.
 
 You need:
 
-- Rocq with `dune`
-- a C++23 compiler
+- Rocq 9.3 with `dune`
+- Clang 22 or higher (the generated code is C++26)
 - `pkg-config`
 - SDL2
 - SDL2_image
@@ -56,19 +56,13 @@ The important submodules are:
 
 ### macOS
 
-Install the SDL packages with Homebrew:
+Install LLVM and the SDL packages with Homebrew (Apple's clang is too old for the generated code):
 
 ```bash
-brew install sdl2 sdl2_image sdl2_mixer
+brew install llvm sdl2 sdl2_image sdl2_mixer
 ```
 
-If you want to use Homebrew LLVM instead of the system toolchain:
-
-```bash
-brew install llvm
-```
-
-The Makefile automatically prefers Homebrew `clang++` when it is available.
+The Makefile looks for LLVM in `/opt/homebrew/opt/llvm`; set `HB_LLVM` if yours is elsewhere.
 
 ### Linux
 
@@ -103,7 +97,7 @@ make
 
 This does six things:
 
-1. uses the local Crane checkout in `./crane`
+1. builds and installs the local Crane checkout in `./crane`
 2. builds and installs the local [`rocq-crane-sdl2`](./rocq-crane-sdl2) submodule
 3. builds the Reversi/game-tree Rocq dependencies from [`game-trees`](./game-trees)
 4. extracts [`theories/Reversirocq.v`](./theories/Reversirocq.v) to C++
@@ -259,7 +253,7 @@ The generic alpha-beta development lives in [`game-trees/theories/AlphaBeta.v`](
 
 The top-level [`theories/Reversirocq.v`](./theories/Reversirocq.v) is mostly the executable SDL-facing game: rendering, input handling, difficulty selection, sound triggering, and the extracted `main`. It does not try to verify SDL, Crane, the generated C++, or the native SDL runtime.
 
-Extraction maps Rocq's unbounded numeric types onto machine integers: `nat` through `Crane.Mapping.NatIntStd` and `positive`, `N`, and `Z` through `Crane.Mapping.ZInt`. This is an assumption the proofs do not carry, since the Rocq types are unbounded and the C++ ones wrap at 64 bits. It is discharged here by inspection rather than by proof: the only values that flow through these types are board coordinates in `0..7`, single-step direction offsets, piece counts bounded by the 64 squares, and a heuristic score that `Reversi.clamp_score` already bounds. A formalization that admitted larger values would need this revisited.
+Extraction maps Rocq's unbounded numeric types onto machine integers: `nat` through `Crane.Mapping.NatInt` and `positive`, `N`, and `Z` through `Crane.Mapping.ZInt`. This is an assumption the proofs do not carry, since the Rocq types are unbounded and the C++ ones wrap at 64 bits. It is discharged here by inspection rather than by proof: the only values that flow through these types are board coordinates in `0..7`, single-step direction offsets, piece counts bounded by the 64 squares, and a heuristic score that `Reversi.clamp_score` already bounds. A formalization that admitted larger values would need this revisited.
 
 ## Development Notes
 

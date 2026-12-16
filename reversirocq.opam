@@ -9,7 +9,7 @@ bug-reports: "https://github.com/joom/reversirocq/issues"
 depends: [
   "ocaml"
   "dune" {>= "3.18"}
-  "coq" {>= "9.0.0"}
+  "coq" {>= "9.3"}
   "coq-itree"
   "coq-ext-lib"
   "coq-paco"

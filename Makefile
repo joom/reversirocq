@@ -14,13 +14,14 @@ ifeq ($(origin CXX), default)
 endif
 LDFLAGS :=
 
+# Crane's C++ needs Clang 22 or higher (C++26), which Apple's clang is not yet:
+# on macOS use Homebrew LLVM with its own libc++.
+HB_LLVM ?= /opt/homebrew/opt/llvm
+CXX_STDLIB_FLAGS :=
 ifeq ($(UNAME_S),Darwin)
-  BREW_LLVM := $(shell brew --prefix llvm 2>/dev/null)
-  BREW_CLANG := $(BREW_LLVM)/bin/clang++
-  ifneq ($(wildcard $(BREW_CLANG)),)
-    CXX := $(BREW_CLANG)
-    LDFLAGS := -L$(BREW_LLVM)/lib/c++ -Wl,-rpath,$(BREW_LLVM)/lib/c++
-  endif
+  CXX := $(HB_LLVM)/bin/clang++
+  CXX_STDLIB_FLAGS := -isysroot $(shell xcrun --show-sdk-path) -nostdlib++ -stdlib=libc++ -I$(HB_LLVM)/include/c++/v1
+  LDFLAGS += -L$(HB_LLVM)/lib/c++ -Wl,-rpath,$(HB_LLVM)/lib/c++ -lc++ -lc++abi
 endif
 
 IS_CLANG := $(shell $(CXX) --version 2>/dev/null | grep -qi clang && echo yes)
@@ -32,14 +33,14 @@ endif
 SDL2_CFLAGS = $(shell pkg-config --cflags sdl2 SDL2_image SDL2_mixer)
 SDL2_LIBS   = $(shell pkg-config --libs sdl2 SDL2_image SDL2_mixer)
 
-CXXFLAGS = -std=c++23 $(BRACKET_DEPTH_FLAG) -I$(GEN_DIR) -I$(SDL2_BINDINGS_DIR)/src -I$(CRANE_DIR)/theories/cpp $(SDL2_CFLAGS)
+CXXFLAGS = -std=c++26 $(CXX_STDLIB_FLAGS) $(BRACKET_DEPTH_FLAG) -I$(GEN_DIR) -I$(SDL2_BINDINGS_DIR)/src -I$(CRANE_DIR)/theories/cpp $(SDL2_CFLAGS)
 EMXX ?= em++
 WEB_PORT_FLAGS = -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sUSE_SDL_MIXER=2 -sSDL2_MIXER_FORMATS='["mp3"]'
-WEB_CXXFLAGS = -std=c++23 -fbracket-depth=1024 -I$(GEN_DIR) -I$(SDL2_BINDINGS_DIR)/src -I$(CRANE_DIR)/theories/cpp $(WEB_PORT_FLAGS)
+WEB_CXXFLAGS = -std=c++26 -fbracket-depth=1024 -I$(GEN_DIR) -I$(SDL2_BINDINGS_DIR)/src -I$(CRANE_DIR)/theories/cpp $(WEB_PORT_FLAGS)
 WEB_LDFLAGS = $(WEB_PORT_FLAGS) -sALLOW_MEMORY_GROWTH=1 -sNO_EXIT_RUNTIME=1 --preload-file assets --shell-file $(WEB_SHELL)
 OPT ?= -O2
 
-.PHONY: all clean run extract check check-crane check-sdl-bindings prepare-sdl-bindings install-sdl-bindings web
+.PHONY: all clean run extract check check-crane check-sdl-bindings prepare-sdl-bindings install-crane install-sdl-bindings web
 
 all: reversirocq
 
@@ -61,7 +62,10 @@ prepare-sdl-bindings: check-sdl-bindings
 	  rm -rf $(SDL2_BINDINGS_DIR)/crane; \
 	fi
 
-install-sdl-bindings: check-crane prepare-sdl-bindings
+install-crane: check-crane
+	cd $(CRANE_DIR) && dune build -p rocq-crane @install && dune install -p rocq-crane
+
+install-sdl-bindings: install-crane prepare-sdl-bindings
 	cd $(SDL2_BINDINGS_DIR) && dune build -p rocq-crane-sdl2 @install && dune install -p rocq-crane-sdl2
 
 extract: check-crane check-sdl-bindings install-sdl-bindings theories/Reversirocq.v

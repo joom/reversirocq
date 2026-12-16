@@ -10,7 +10,7 @@ Import ListNotations.
 From Stdlib Require Import Bool.
 From Stdlib Require Import Strings.String Strings.Ascii.
 From Stdlib Require Import ZArith.
-From Crane Require Import Mapping.NatIntStd.
+From Crane Require Import Mapping.NatInt.
 From Crane Require Import Mapping.ZInt.
 From Crane Require Import Mapping.Std Monads.ITree.
 From Crane Require Extraction.
@@ -411,13 +411,8 @@ Definition cell_center_y (row : nat) : nat := cell_top row + Nat.div cell_size 2
 Definition abs_diff (a b : nat) : nat :=
   if Nat.leb a b then b - a else a - b.
 
-(** Conditionally draw one point. Kept as a separate helper so extraction avoids
-    a unit-valued C++ lambda around the SDL call. *)
-Definition draw_point_when (cond : bool) (ren : sdl_renderer) (x y : nat)
-  : itree sdlE unit :=
-  if cond then sdl_draw_point ren x y else Ret tt.
-
-(** Conditionally fill one rectangle. *)
+(** Conditionally fill one rectangle. Kept as a separate helper so extraction
+    avoids a unit-valued C++ lambda around the SDL call. *)
 Definition fill_rect_when (cond : bool) (ren : sdl_renderer)
     (x y w h : nat) : itree sdlE unit :=
   if cond then sdl_fill_rect ren x y w h else Ret tt.
@@ -443,105 +438,97 @@ Definition set_disk_highlight_color (ren : sdl_renderer) (is_black : bool)
   then sdl_set_draw_color ren 92 101 108
   else sdl_set_draw_color ren 255 255 255.
 
-(** Draw a filled disk row using local bounding-box offsets for the distance
-    check and screen coordinates for the point placement. *)
-Fixpoint filled_circle_row (ren : sdl_renderer) (cx y radius dy dx count : nat)
-  : itree sdlE unit :=
-  match count with
-  | 0 => Ret tt
-  | S count' =>
-    let dy0 := abs_diff dy radius in
-    let dx0 := abs_diff dx radius in
-    let dist_sq := dx0 * dx0 + dy0 * dy0 in
-    draw_point_when (Nat.leb dist_sq (radius * radius))
-      ren (cx - radius + dx) y ;;
-    filled_circle_row ren cx y radius dy (S dx) count'
-  end.
-
-(** Draw a filled circle centered at [(cx, cy)]. *)
+(** Draw the rows of a filled circle centered at [(cx, cy)], each as one
+    rectangle reaching [Nat.sqrt (radius^2 - dy0^2)] to either side. *)
 Fixpoint filled_circle_rows (ren : sdl_renderer) (cx cy radius dy count : nat)
   : itree sdlE unit :=
   match count with
   | 0 => Ret tt
   | S count' =>
-    let y := cy - radius + dy in
-    filled_circle_row ren cx y radius dy 0 (radius + radius + 1) ;;
+    let dy0 := abs_diff dy radius in
+    let half := Nat.sqrt (radius * radius - dy0 * dy0) in
+    sdl_fill_rect ren (cx - half) (cy - radius + dy) (half + half + 1) 1 ;;
     filled_circle_rows ren cx cy radius (S dy) count'
   end.
 
+(** Draw a filled circle centered at [(cx, cy)]. *)
 Definition draw_filled_circle (ren : sdl_renderer) (cx cy radius : nat)
   : itree sdlE unit :=
   filled_circle_rows ren cx cy radius 0 (radius + radius + 1).
 
+(** The glyphs' bitmaps.  A constant of its own, so that the extracted table
+    is built once rather than at every lookup. *)
+Definition font : list (list nat) :=
+  [ [14;17;19;21;25;17;14]
+  ; [4;12;4;4;4;4;14]
+  ; [14;17;1;6;8;16;31]
+  ; [14;17;1;6;1;17;14]
+  ; [2;6;10;18;31;2;2]
+  ; [31;16;30;1;1;17;14]
+  ; [6;8;16;30;17;17;14]
+  ; [31;1;2;4;8;8;8]
+  ; [14;17;17;14;17;17;14]
+  ; [14;17;17;15;1;2;12]
+  ; [0;0;0;0;0;0;0]
+  ; [4;10;17;17;31;17;17]
+  ; [30;17;17;30;17;17;30]
+  ; [14;17;16;16;16;17;14]
+  ; [28;18;17;17;17;18;28]
+  ; [31;16;16;30;16;16;31]
+  ; [31;16;16;30;16;16;16]
+  ; [14;17;16;23;17;17;14]
+  ; [17;17;17;31;17;17;17]
+  ; [14;4;4;4;4;4;14]
+  ; [7;2;2;2;2;18;12]
+  ; [17;18;20;24;20;18;17]
+  ; [16;16;16;16;16;16;31]
+  ; [17;27;21;17;17;17;17]
+  ; [17;25;21;19;17;17;17]
+  ; [14;17;17;17;17;17;14]
+  ; [30;17;17;30;16;16;16]
+  ; [14;17;17;17;21;18;13]
+  ; [30;17;17;30;20;18;17]
+  ; [14;17;16;14;1;17;14]
+  ; [31;4;4;4;4;4;4]
+  ; [17;17;17;17;17;17;14]
+  ; [17;17;17;17;10;10;4]
+  ; [17;17;17;21;21;21;10]
+  ; [17;17;10;4;10;17;17]
+  ; [17;17;10;4;4;4;4]
+  ; [31;1;2;4;8;16;31]
+  ; [0;4;4;0;4;4;0]
+  ; [1;2;4;8;16;0;0]
+  ; [0;0;14;1;15;17;15]
+  ; [16;16;22;25;17;17;30]
+  ; [0;0;14;16;16;17;14]
+  ; [1;1;13;19;17;17;15]
+  ; [0;0;14;17;31;16;14]
+  ; [6;8;30;8;8;8;8]
+  ; [0;0;15;17;15;1;14]
+  ; [16;16;22;25;17;17;17]
+  ; [4;0;12;4;4;4;14]
+  ; [2;0;6;2;2;18;12]
+  ; [16;16;18;20;24;20;18]
+  ; [12;4;4;4;4;4;14]
+  ; [0;0;26;21;21;21;21]
+  ; [0;0;22;25;17;17;17]
+  ; [0;0;14;17;17;17;14]
+  ; [0;0;30;17;30;16;16]
+  ; [0;0;13;19;15;1;1]
+  ; [0;0;22;25;16;16;16]
+  ; [0;0;15;16;14;1;30]
+  ; [8;8;30;8;8;9;6]
+  ; [0;0;17;17;17;19;13]
+  ; [0;0;17;17;17;10;4]
+  ; [0;0;17;17;21;21;10]
+  ; [0;0;17;10;4;10;17]
+  ; [0;0;17;17;15;1;14]
+  ; [0;0;31;2;4;8;31]
+  ].
+
 (** Bitmap font utilities copied from the other games for status text. *)
 Definition glyph_row_data (g row : nat) : nat :=
-  nth row (nth g
-    [ [14;17;19;21;25;17;14]
-    ; [4;12;4;4;4;4;14]
-    ; [14;17;1;6;8;16;31]
-    ; [14;17;1;6;1;17;14]
-    ; [2;6;10;18;31;2;2]
-    ; [31;16;30;1;1;17;14]
-    ; [6;8;16;30;17;17;14]
-    ; [31;1;2;4;8;8;8]
-    ; [14;17;17;14;17;17;14]
-    ; [14;17;17;15;1;2;12]
-    ; [0;0;0;0;0;0;0]
-    ; [4;10;17;17;31;17;17]
-    ; [30;17;17;30;17;17;30]
-    ; [14;17;16;16;16;17;14]
-    ; [28;18;17;17;17;18;28]
-    ; [31;16;16;30;16;16;31]
-    ; [31;16;16;30;16;16;16]
-    ; [14;17;16;23;17;17;14]
-    ; [17;17;17;31;17;17;17]
-    ; [14;4;4;4;4;4;14]
-    ; [7;2;2;2;2;18;12]
-    ; [17;18;20;24;20;18;17]
-    ; [16;16;16;16;16;16;31]
-    ; [17;27;21;17;17;17;17]
-    ; [17;25;21;19;17;17;17]
-    ; [14;17;17;17;17;17;14]
-    ; [30;17;17;30;16;16;16]
-    ; [14;17;17;17;21;18;13]
-    ; [30;17;17;30;20;18;17]
-    ; [14;17;16;14;1;17;14]
-    ; [31;4;4;4;4;4;4]
-    ; [17;17;17;17;17;17;14]
-    ; [17;17;17;17;10;10;4]
-    ; [17;17;17;21;21;21;10]
-    ; [17;17;10;4;10;17;17]
-    ; [17;17;10;4;4;4;4]
-    ; [31;1;2;4;8;16;31]
-    ; [0;4;4;0;4;4;0]
-    ; [1;2;4;8;16;0;0]
-    ; [0;0;14;1;15;17;15]
-    ; [16;16;22;25;17;17;30]
-    ; [0;0;14;16;16;17;14]
-    ; [1;1;13;19;17;17;15]
-    ; [0;0;14;17;31;16;14]
-    ; [6;8;30;8;8;8;8]
-    ; [0;0;15;17;15;1;14]
-    ; [16;16;22;25;17;17;17]
-    ; [4;0;12;4;4;4;14]
-    ; [2;0;6;2;2;18;12]
-    ; [16;16;18;20;24;20;18]
-    ; [12;4;4;4;4;4;14]
-    ; [0;0;26;21;21;21;21]
-    ; [0;0;22;25;17;17;17]
-    ; [0;0;14;17;17;17;14]
-    ; [0;0;30;17;30;16;16]
-    ; [0;0;13;19;15;1;1]
-    ; [0;0;22;25;16;16;16]
-    ; [0;0;15;16;14;1;30]
-    ; [8;8;30;8;8;9;6]
-    ; [0;0;17;17;17;19;13]
-    ; [0;0;17;17;17;10;4]
-    ; [0;0;17;17;21;21;10]
-    ; [0;0;17;10;4;10;17]
-    ; [0;0;17;17;15;1;14]
-    ; [0;0;31;2;4;8;31]
-    ] []) 0.
+  nth row (nth g font []) 0.
 
 Fixpoint draw_glyph_row (ren : sdl_renderer) (sx sy row_bits dx count scale : nat)
   : itree sdlE unit :=
@@ -824,8 +811,29 @@ Import ITreeNotations.
 Axiom c_int : Type.
 Axiom c_zero : c_int.
 
-Crane Extract Inlined Constant c_int => "int".
-Crane Extract Inlined Constant c_zero => "0".
+From Crane Require Import Mapping.Descriptor Mapping.Cpp.
+Import Crane.Cpp.
+
+(** The program's result is C++'s [int]. *)
+#[export] Instance c_int_mapping : TypeMapping c_int :=
+  value_type [] (Crane.Cpp.Name "int") BitCopy.
+(** Normal exit is the literal [0]. *)
+#[export] Instance c_zero_mapping : OperationMapping (Ref c_zero) :=
+  pure [] [] (lit 0).
+
+(** Additional [Nat] mappings not in Crane's [Mapping.NatInt]. *)
+#[export] Instance nat_even_mapping : OperationMapping (Ref Nat.even) :=
+  pure [] ["n"] (Binop Equal (Binop Mod (Arg "n") (lit 2)) (lit 0)).
+(** Only for bit indices below 64, the width of the extracted [nat]. *)
+#[export] Instance nat_testbit_mapping : OperationMapping (Ref Nat.testbit) :=
+  pure [] ["a"; "n"]
+    (Binop NotEqual (Binop BitAnd (Binop Shr (Arg "a") (Arg "n")) (lit 1)) (lit 0)).
+
+(** [Nat.sqrt] is the floating-point square root, corrected to the exact
+    integer one where rounding is off, instead of unary iteration. *)
+#[export] Instance nat_sqrt_mapping : OperationMapping (Ref Nat.sqrt) :=
+  pure_cpp ["cmath"; "cstdint"]%list%pstring ["n"]%list%pstring
+    (Expr "[](uint64_t _n) { uint64_t _r = static_cast<uint64_t>(std::sqrt(static_cast<double>(_n))); while (_r > 0 && _r > _n / _r) { --_r; } while (_r + 1 <= _n / (_r + 1)) { ++_r; } return _r; }(%arg(n))").
 
 (** Cleanup wrapper used when the game loop exits. *)
 Definition exit_game (win : sdl_window) (ren : sdl_renderer) : itree sdlE unit :=
