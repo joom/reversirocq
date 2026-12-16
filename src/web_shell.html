@@ -240,10 +240,11 @@
             <a href="https://github.com/bloomberg/game-trees/blob/16990d6d4cab202db8afaa9fd66eb4cc43351dfc/theories/Reversi.v#L838" target="_blank" rel="noopener">no legal move is missing</a>. Every disk placed
             <a href="https://github.com/bloomberg/game-trees/blob/16990d6d4cab202db8afaa9fd66eb4cc43351dfc/theories/Reversi.v#L605" target="_blank" rel="noopener">fills an empty square</a>, so
             <a href="https://github.com/bloomberg/game-trees/blob/16990d6d4cab202db8afaa9fd66eb4cc43351dfc/theories/Reversi.v#L677" target="_blank" rel="noopener">a game can't go on forever</a>.
-            The alpha-beta method the computer's search is based on is also proved to
-            <a href="https://github.com/bloomberg/game-trees/blob/16990d6d4cab202db8afaa9fd66eb4cc43351dfc/theories/Reversi.v#L1048" target="_blank" rel="noopener">give the same answer as checking every line of play</a>
-            to the same depth and width. The game runs its own version of that
-            search, which isn't covered by the proof.
+            The computer always plays
+            <a href="https://github.com/joom/reversirocq/blob/810b410071bb36dc8f123a61fcc3b60e484e9851/theories/ReversirocqProofs.v#L448" target="_blank" rel="noopener">a best move</a>:
+            none of its other options scores better when every line of play is
+            checked to the same depth. Its search skips lines that can't change
+            the answer, and the proof covers that too.
           </p>
 
           <h2>Controls</h2>
