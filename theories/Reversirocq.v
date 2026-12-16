@@ -8,11 +8,12 @@ From Corelib Require Import PrimString.
 From Stdlib Require Import Lists.List.
 Import ListNotations.
 From Stdlib Require Import Bool.
-From Stdlib Require Import Strings.String Strings.Ascii.
+From Stdlib Require Import Numbers.Cyclic.Int63.Uint63.
 From Stdlib Require Import ZArith.
 From Crane Require Import Mapping.NatInt.
 From Crane Require Import Mapping.ZInt.
 From Crane Require Import Mapping.Std Monads.ITree.
+From Crane Require Import Mapping.Descriptor Mapping.Cpp.
 From Crane Require Extraction.
 From CraneSDL2 Require Import SDL.
 
@@ -553,8 +554,21 @@ Definition draw_one_glyph (ren : sdl_renderer) (sx sy g scale : nat)
   : itree sdlE unit :=
   draw_glyph_rows ren sx sy g 0 7 scale.
 
-Definition ascii_to_glyph (a : ascii) : nat :=
-  let n := nat_of_ascii a in
+(** A character's code. Crane holds a character as a 64-bit integer that is
+    never negative, so in C++ this is only a change of type. *)
+Definition char_code (c : PrimString.char63) : nat :=
+  Z.to_nat (Uint63.to_Z c).
+
+#[export] Instance char_code_mapping : OperationMapping (Ref char_code) :=
+  {| operation_headers := ["cstdint"];
+     operation_cpp := Expr "static_cast<uint64_t>(%arg(c))";
+     operation_contract :=
+       PureOperation [{| argument_name := "c"; argument_use := Read |}]
+         ReturnValue [] |}.
+
+(** Map an ASCII character to the corresponding bitmap glyph id. *)
+Definition char_to_glyph (c : PrimString.char63) : nat :=
+  let n := char_code c in
   if Nat.leb 48 n && Nat.leb n 57 then n - 48
   else if Nat.eqb n 32 then 10
   else if Nat.leb 65 n && Nat.leb n 90 then 11 + (n - 65)
@@ -563,20 +577,21 @@ Definition ascii_to_glyph (a : ascii) : nat :=
   else if Nat.leb 97 n && Nat.leb n 122 then 39 + (n - 97)
   else 10.
 
-Fixpoint string_to_glyphs (s : String.string) : list nat :=
-  match s with
-  | EmptyString => []
-  | String a rest => ascii_to_glyph a :: string_to_glyphs rest
+(** Draw [count] characters of a string, starting at index [i]. *)
+Fixpoint draw_chars (ren : sdl_renderer) (sx sy scale : nat)
+    (msg : PrimString.string) (i : PrimInt63.int) (count : nat)
+  : itree sdlE unit :=
+  match count with
+  | 0 => Ret tt
+  | S count' =>
+    draw_one_glyph ren sx sy (char_to_glyph (PrimString.get msg i)) scale ;;
+    draw_chars ren (sx + 6 * scale) sy scale msg (PrimInt63.add i 1%uint63) count'
   end.
 
-Fixpoint draw_glyphs (ren : sdl_renderer) (sx sy scale : nat) (glyphs : list nat)
-  : itree sdlE unit :=
-  match glyphs with
-  | [] => Ret tt
-  | g :: rest =>
-    draw_one_glyph ren sx sy g scale ;;
-    draw_glyphs ren (sx + 6 * scale) sy scale rest
-  end.
+(** Draw a string using the bitmap font. *)
+Definition draw_text (ren : sdl_renderer) (sx sy scale : nat)
+    (msg : PrimString.string) : itree sdlE unit :=
+  draw_chars ren sx sy scale msg 0%uint63 (char_code (PrimString.length msg)).
 
 Fixpoint draw_number_digits (ren : sdl_renderer) (sx sy scale : nat)
     (digits : list nat) : itree sdlE unit :=
@@ -589,10 +604,6 @@ Fixpoint draw_number_digits (ren : sdl_renderer) (sx sy scale : nat)
 
 Definition draw_number (ren : sdl_renderer) (n sx sy scale : nat) : itree sdlE unit :=
   draw_number_digits ren sx sy scale (nat_digit_list n).
-
-Definition draw_text (ren : sdl_renderer) (sx sy scale : nat) (msg : String.string)
-  : itree sdlE unit :=
-  draw_glyphs ren sx sy scale (string_to_glyphs msg).
 
 (** Render one board cell background. *)
 Definition draw_board_cell (ren : sdl_renderer) (row col : nat) : itree sdlE unit :=
@@ -681,26 +692,26 @@ Definition board_rows (g : Reversi.game) : list (list Reversi.cell) :=
   map (fun r => map (fun c => get_cell g r c) (seq 0 board_size)) (seq 0 board_size).
 
 (** Short status message summarizing the game state. *)
-Definition status_message (g : Reversi.game) : String.string :=
+Definition status_message (g : Reversi.game) : PrimString.string :=
   match Reversi.result_code g with
-  | 0 => if user_turn g then "Your turn"%string else "Computer thinking"%string
-  | 1 => "You win"%string
-  | 2 => "Computer wins"%string
-  | _ => "Draw"%string
+  | 0 => if user_turn g then "Your turn" else "Computer thinking"
+  | 1 => "You win"
+  | 2 => "Computer wins"
+  | _ => "Draw"
   end.
 
 (** Status text for the currently selected AI level. *)
-Definition difficulty_message (d : difficulty) : String.string :=
+Definition difficulty_message (d : difficulty) : PrimString.string :=
   match d with
-  | easy => "AI easy 1 ply      keys 12345"%string
-  | normal => "AI normal 2 ply    keys 12345"%string
-  | hard => "AI hard 3 ply      keys 12345"%string
-  | expert => "AI expert 4 ply    keys 12345"%string
-  | master => "AI master 5 ply    keys 12345"%string
+  | easy => "AI easy 1 ply      keys 12345"
+  | normal => "AI normal 2 ply    keys 12345"
+  | hard => "AI hard 3 ply      keys 12345"
+  | expert => "AI expert 4 ply    keys 12345"
+  | master => "AI master 5 ply    keys 12345"
   end.
 
 (** Helper label renderer. *)
-Definition draw_label_number (ren : sdl_renderer) (label : String.string) (n x y : nat)
+Definition draw_label_number (ren : sdl_renderer) (label : PrimString.string) (n x y : nat)
   : itree sdlE unit :=
   sdl_set_draw_color ren 31 43 52 ;;
   draw_text ren x y 2 label ;;
@@ -712,14 +723,14 @@ Definition draw_status_bar (ren : sdl_renderer) (gs : game_state) : itree sdlE u
   let g := gs_core gs in
   sdl_set_draw_color ren 227 219 198 ;;
   sdl_fill_rect ren 0 top win_width status_height ;;
-  draw_label_number ren "Black"%string
+  draw_label_number ren "Black"
     (Reversi.count_pieces (Reversi.board_of g) Reversi.black) 18 (top + 12) ;;
-  draw_label_number ren "White"%string
+  draw_label_number ren "White"
     (Reversi.count_pieces (Reversi.board_of g) Reversi.white) 226 (top + 12) ;;
   sdl_set_draw_color ren 31 43 52 ;;
   draw_text ren 18 (top + 44) 2 (status_message g) ;;
   draw_text ren 18 (top + 74) 2 (difficulty_message (gs_difficulty gs)) ;;
-  draw_text ren 18 (top + 100) 2 "Click    R restart    Esc quit"%string.
+  draw_text ren 18 (top + 100) 2 "Click    R restart    Esc quit".
 
 (** Render a full frame. *)
 Definition render_frame (ren : sdl_renderer) (gs : game_state) : itree sdlE unit :=
