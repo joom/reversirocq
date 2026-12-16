@@ -205,35 +205,41 @@ Fixpoint strip_child_scores (children : list (Reversi.game * nat))
   | (child, _) :: rest => child :: strip_child_scores rest
   end.
 
+(** The successors of a position, best first for the player to move, each with
+    its heuristic score. *)
+Definition scored_reversi_next (g : Reversi.game) : list (Reversi.game * nat) :=
+  order_scored_children (Reversi.next_turn g) (Reversi.executable_reversi_next g).
+
 Definition ordered_reversi_next (g : Reversi.game) : list Reversi.game :=
-  strip_child_scores
-    (order_scored_children (Reversi.next_turn g)
-       (Reversi.executable_reversi_next g)).
+  strip_child_scores (scored_reversi_next g).
 
 (** SDL-responsive variant of the executable Reversi evaluator.
 
     It follows [Reversi.executable_eval_game], but drains SDL before each child
     evaluation so deeper difficulty levels do not make macOS show a spinning
-    wait cursor while the alpha-beta search is running. *)
+    wait cursor while the alpha-beta search is running.
+
+    [known] is the heuristic score of [g]. Ordering the moves has already
+    computed it for every child, so a leaf need not compute it again. *)
 Fixpoint responsive_eval_game (depth width alpha beta : nat)
-    (g : Reversi.game) : itree sdlE (bool * nat) :=
+    (g : Reversi.game) (known : nat) : itree sdlE (bool * nat) :=
   match depth with
-  | O => Ret (false, Reversi.heuristic_score g)
+  | O => Ret (false, known)
   | S depth' =>
     match Reversi.get_result g with
-    | Reversi.won_by _ | Reversi.draw => Ret (false, Reversi.heuristic_score g)
+    | Reversi.won_by _ | Reversi.draw => Ret (false, known)
     | Reversi.ongoing =>
-      let children := ordered_reversi_next g in
+      let children := scored_reversi_next g in
       match Reversi.next_turn g with
       | Reversi.black =>
-        let fix eval_max (fuel : nat) (remaining : list Reversi.game)
+        let fix eval_max (fuel : nat) (remaining : list (Reversi.game * nat))
             (alpha0 beta0 : nat) : itree sdlE (bool * nat) :=
           match fuel, remaining with
           | O, _ => Ret (false, alpha0)
           | _, [] => Ret (false, alpha0)
-          | S fuel', child :: rest =>
+          | S fuel', (child, s) :: rest =>
               quit_drain <- drain_thinking_events ;;
-              res <- responsive_eval_game depth' width alpha0 beta0 child ;;
+              res <- responsive_eval_game depth' width alpha0 beta0 child s ;;
               let '(quit_child, v) := res in
               let quit := orb quit_drain quit_child in
               let best := Nat.max alpha0 v in
@@ -243,14 +249,14 @@ Fixpoint responsive_eval_game (depth width alpha beta : nat)
           end in
         eval_max width children alpha beta
       | Reversi.white =>
-        let fix eval_min (fuel : nat) (remaining : list Reversi.game)
+        let fix eval_min (fuel : nat) (remaining : list (Reversi.game * nat))
             (alpha0 beta0 : nat) : itree sdlE (bool * nat) :=
           match fuel, remaining with
           | O, _ => Ret (false, beta0)
           | _, [] => Ret (false, beta0)
-          | S fuel', child :: rest =>
+          | S fuel', (child, s) :: rest =>
               quit_drain <- drain_thinking_events ;;
-              res <- responsive_eval_game depth' width alpha0 beta0 child ;;
+              res <- responsive_eval_game depth' width alpha0 beta0 child s ;;
               let '(quit_child, v) := res in
               let quit := orb quit_drain quit_child in
               let best := Nat.min beta0 v in
@@ -266,7 +272,7 @@ Fixpoint responsive_eval_game (depth width alpha beta : nat)
 (** Score a position with the SDL-responsive executable evaluator. *)
 Definition responsive_co_score_game (depth width : nat) (g : Reversi.game)
     : itree sdlE (bool * nat) :=
-  responsive_eval_game depth width 0 1000 g.
+  responsive_eval_game depth width 0 1000 g (Reversi.heuristic_score g).
 
 (** Choose the best child while periodically pumping SDL events. *)
 Fixpoint responsive_choose_best_game (depth width : nat) (p : Reversi.player)
@@ -527,10 +533,6 @@ Definition font : list (list nat) :=
   ; [0;0;31;2;4;8;31]
   ].
 
-(** Bitmap font utilities copied from the other games for status text. *)
-Definition glyph_row_data (g row : nat) : nat :=
-  nth row (nth g font []) 0.
-
 Fixpoint draw_glyph_row (ren : sdl_renderer) (sx sy row_bits dx count scale : nat)
   : itree sdlE unit :=
   match count with
@@ -541,18 +543,20 @@ Fixpoint draw_glyph_row (ren : sdl_renderer) (sx sy row_bits dx count scale : na
     draw_glyph_row ren sx sy row_bits (S dx) count' scale
   end.
 
-Fixpoint draw_glyph_rows (ren : sdl_renderer) (sx sy g row count scale : nat)
+(** Draw the rows of a glyph, top to bottom. The caller looks the glyph up once,
+    rather than once for each row. *)
+Fixpoint draw_glyph_rows (ren : sdl_renderer) (sx sy : nat) (rows : list nat) (scale : nat)
   : itree sdlE unit :=
-  match count with
-  | 0 => Ret tt
-  | S count' =>
-    draw_glyph_row ren sx (sy + row * scale) (glyph_row_data g row) 0 5 scale ;;
-    draw_glyph_rows ren sx sy g (S row) count' scale
+  match rows with
+  | [] => Ret tt
+  | bits :: rest =>
+    draw_glyph_row ren sx sy bits 0 5 scale ;;
+    draw_glyph_rows ren sx (sy + scale) rest scale
   end.
 
 Definition draw_one_glyph (ren : sdl_renderer) (sx sy g scale : nat)
   : itree sdlE unit :=
-  draw_glyph_rows ren sx sy g 0 7 scale.
+  draw_glyph_rows ren sx sy (nth g font []) scale.
 
 (** A character's code. Crane holds a character as a 64-bit integer that is
     never negative, so in C++ this is only a change of type. *)
