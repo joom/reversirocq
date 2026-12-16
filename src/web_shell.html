@@ -233,6 +233,19 @@
             <li>The game ends when neither player can move; most disks wins.</li>
           </ul>
 
+          <h2>What is proved</h2>
+          <p>
+            The rules' list of legal moves is exact:
+            <a href="https://github.com/bloomberg/game-trees/blob/16990d6d4cab202db8afaa9fd66eb4cc43351dfc/theories/Reversi.v#L383" target="_blank" rel="noopener">every move on it is legal</a>, and
+            <a href="https://github.com/bloomberg/game-trees/blob/16990d6d4cab202db8afaa9fd66eb4cc43351dfc/theories/Reversi.v#L838" target="_blank" rel="noopener">no legal move is missing</a>. Every disk placed
+            <a href="https://github.com/bloomberg/game-trees/blob/16990d6d4cab202db8afaa9fd66eb4cc43351dfc/theories/Reversi.v#L605" target="_blank" rel="noopener">fills an empty square</a>, so
+            <a href="https://github.com/bloomberg/game-trees/blob/16990d6d4cab202db8afaa9fd66eb4cc43351dfc/theories/Reversi.v#L677" target="_blank" rel="noopener">a game can't go on forever</a>.
+            The alpha-beta method the computer's search is based on is also proved to
+            <a href="https://github.com/bloomberg/game-trees/blob/16990d6d4cab202db8afaa9fd66eb4cc43351dfc/theories/Reversi.v#L1048" target="_blank" rel="noopener">give the same answer as checking every line of play</a>
+            to the same depth and width. The game runs its own version of that
+            search, which isn't covered by the proof.
+          </p>
+
           <h2>Controls</h2>
           <ul>
             <li>Move the mouse or use <kbd>WASD</kbd> / arrow keys to position the cursor.</li>
