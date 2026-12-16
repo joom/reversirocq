@@ -90,7 +90,7 @@ web: check-crane $(GEN_DIR)/reversirocq.cpp $(GEN_DIR)/reversirocq.h src/web_mai
 	rm -f $(WEB_DIR)/reversirocq.*
 	$(EMXX) $(WEB_CXXFLAGS) $(OPT) -Dmain=reversirocq_generated_main -c $(GEN_DIR)/reversirocq.cpp -o $(WEB_BUILD_DIR)/reversirocq.o
 	$(EMXX) $(WEB_CXXFLAGS) $(OPT) -c src/web_main.cpp -o $(WEB_BUILD_DIR)/web_main.o
-	$(EMXX) $(WEB_BUILD_DIR)/reversirocq.o $(WEB_BUILD_DIR)/web_main.o $(WEB_LDFLAGS) -o $(WEB_DIR)/index.html
+	$(EMXX) $(WEB_BUILD_DIR)/reversirocq.o $(WEB_BUILD_DIR)/web_main.o $(WEB_LDFLAGS) $(OPT) -o $(WEB_DIR)/index.html
 
 clean:
 	dune clean
