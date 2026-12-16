@@ -16,7 +16,7 @@ The user plays black. The computer plays white.
 - cursor highlight that turns green for valid moves and red for invalid moves
 - tap sound when pieces are placed
 - AI opponent using the `game-trees` Reversi formalization
-- coinductive, depth-limited alpha-beta search for the computer player
+- depth-limited alpha-beta search for the computer player, [proved](theories/ReversirocqProofs.v) to choose a best move
 - selectable AI difficulty levels
 - SDL event draining during long AI turns so macOS does not treat the window as unresponsive
 

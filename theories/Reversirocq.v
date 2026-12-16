@@ -274,6 +274,19 @@ Definition responsive_co_score_game (depth width : nat) (g : Reversi.game)
     : itree sdlE (bool * nat) :=
   responsive_eval_game depth width 0 1000 g (Reversi.heuristic_score g).
 
+(** Score a position that has to beat [best_score] to matter. One that cannot is
+    abandoned as soon as that is clear, and then scores as something worse than
+    [best_score]. A tie still counts, as it does for [Reversi.prefers]. *)
+Definition responsive_rival_score (depth width : nat) (p : Reversi.player)
+    (best_score : nat) (g : Reversi.game) : itree sdlE (bool * nat) :=
+  let known := Reversi.heuristic_score g in
+  match p with
+  | Reversi.black =>
+      responsive_eval_game depth width (Nat.pred best_score) 1000 g known
+  | Reversi.white =>
+      responsive_eval_game depth width 0 (Nat.min 1000 (S best_score)) g known
+  end.
+
 (** Choose the best child while periodically pumping SDL events. *)
 Fixpoint responsive_choose_best_game (depth width : nat) (p : Reversi.player)
     (best : Reversi.game) (best_score : nat) (rest : list Reversi.game)
@@ -282,7 +295,7 @@ Fixpoint responsive_choose_best_game (depth width : nat) (p : Reversi.player)
   | [] => Ret (false, best)
   | g :: rest' =>
     quit_drain <- drain_thinking_events ;;
-    res <- responsive_co_score_game depth width g ;;
+    res <- responsive_rival_score depth width p best_score g ;;
     let '(quit_child, s) := res in
     let quit := orb quit_drain quit_child in
     if quit then Ret (true, best)
@@ -291,7 +304,8 @@ Fixpoint responsive_choose_best_game (depth width : nat) (p : Reversi.player)
     else responsive_choose_best_game depth width p best best_score rest'
   end.
 
-(** Compute an AI move with SDL event pumping during the alpha-beta search. *)
+(** Compute an AI move with SDL event pumping during the alpha-beta search.
+    [ReversirocqProofs.v] proves that it is a best move. *)
 Definition responsive_ai_move (depth width : nat) (g : Reversi.game)
     : itree sdlE (bool * option Reversi.game) :=
   match firstn width (ordered_reversi_next g) with
